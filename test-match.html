@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>商品匹配测试</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 1200px;
+      margin: 50px auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    .section {
+      background: white;
+      padding: 20px;
+      margin: 20px 0;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    h2 { color: #7c3aed; }
+    .product {
+      border: 1px solid #e5e7eb;
+      padding: 15px;
+      margin: 10px 0;
+      border-radius: 8px;
+      background: #f9fafb;
+    }
+    .product-name { font-weight: bold; color: #1f2937; margin-bottom: 5px; }
+    .product-desc { color: #6b7280; font-size: 14px; margin-bottom: 5px; }
+    .product-price { color: #16a34a; font-weight: bold; }
+    .info { background: #eff6ff; padding: 15px; border-radius: 8px; border-left: 4px solid #3b82f6; }
+    .success { background: #f0fdf4; padding: 15px; border-radius: 8px; border-left: 4px solid #16a34a; }
+    .error { background: #fef2f2; padding: 15px; border-radius: 8px; border-left: 4px solid #ef4444; }
+    input {
+      width: 100%;
+      padding: 12px;
+      border: 2px solid #e5e7eb;
+      border-radius: 8px;
+      font-size: 16px;
+      margin: 10px 0;
+    }
+    button {
+      background: #7c3aed;
+      color: white;
+      padding: 12px 24px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+    button:hover { background: #6d28d9; }
+  </style>
+</head>
+<body>
+  <h1>🔍 商品匹配测试</h1>
+  
+  <div class="section">
+    <h2>测试输入</h2>
+    <input type="text" id="testInput" value="周杰伦演唱会门票" placeholder="输入搜索关键词">
+    <button onclick="runTest()">测试匹配</button>
+  </div>
+
+  <div id="results"></div>
+
+  <script>
+    // Mock NFT 数据
+    const mockNFTs = [
+      {
+        id: 'concert-1',
+        name: '周杰伦演唱会门票 VIP',
+        description: '2024年世界巡回演唱会上海站 VIP座位',
+        price: { amount: 0.08, currency: 'ETH' },
+        collection: 'Concert Tickets',
+        category: 'utility',
+      },
+      {
+        id: 'concert-2',
+        name: '周杰伦演唱会门票 普通',
+        description: '2024年世界巡回演唱会上海站 普通座位',
+        price: { amount: 0.05, currency: 'ETH' },
+        collection: 'Concert Tickets',
+        category: 'utility',
+      },
+      {
+        id: 'concert-3',
+        name: '五月天演唱会门票',
+        description: '人生无限公司巡回演唱会北京站',
+        price: { amount: 0.06, currency: 'ETH' },
+        collection: 'Concert Tickets',
+        category: 'utility',
+      },
+      {
+        id: 'art-1',
+        name: 'Bored Ape #8888',
+        description: 'Rare golden fur Bored Ape Yacht Club NFT',
+        price: { amount: 15.5, currency: 'ETH' },
+        collection: 'Bored Ape Yacht Club',
+        category: 'art',
+      },
+    ];
+
+    // 意图解析
+    function parseIntent(userInput) {
+      const input = userInput.toLowerCase();
+
+      let type = 'unknown';
+      if (input.includes('买') || input.includes('购买') || input.includes('入手')) {
+        type = 'purchase';
+      } else if (input.includes('看') || input.includes('浏览') || input.includes('推荐')) {
+        type = 'browse';
+      }
+
+      let category = undefined;
+      if (input.includes('nft') || input.includes('门票') || input.includes('艺术') || input.includes('收藏')) {
+        category = 'nft';
+      }
+
+      const keywords = [];
+      const keywordPatterns = [
+        '演唱会', '门票', '周杰伦', '五月天',
+        'bored ape', 'cryptopunk', '艺术', '游戏',
+        '音乐', '数字艺术', '收藏品', '道具',
+      ];
+
+      keywordPatterns.forEach((pattern) => {
+        if (input.includes(pattern.toLowerCase())) {
+          keywords.push(pattern);
+        }
+      });
+
+      // 如果没有匹配到预定义关键词，提取名词
+      if (keywords.length === 0) {
+        const nounPatterns = /([\u4e00-\u9fa5]{2,})/g;
+        const matches = input.match(nounPatterns);
+        if (matches) {
+          const excludeWords = ['想要', '想买', '购买', '寻找', '需要', '喜欢', '预算'];
+          matches.forEach(match => {
+            if (!excludeWords.includes(match) && match.length >= 2) {
+              keywords.push(match);
+            }
+          });
+        }
+      }
+
+      return { type, category, keywords, rawText: userInput };
+    }
+
+    // 搜索 NFT
+    function searchNFTs(keywords) {
+      if (!keywords || keywords.length === 0) return mockNFTs;
+
+      return mockNFTs.filter((nft) => {
+        const searchText = `${nft.name} ${nft.description} ${nft.collection}`.toLowerCase();
+        const matched = keywords.some((keyword) => searchText.includes(keyword.toLowerCase()));
+        console.log(`商品: ${nft.name}, 搜索文本: "${searchText}", 关键词: ${keywords}, 匹配: ${matched}`);
+        return matched;
+      });
+    }
+
+    // 运行测试
+    function runTest() {
+      const input = document.getElementById('testInput').value.trim();
+      if (!input) {
+        alert('请输入测试文本');
+        return;
+      }
+
+      const resultsDiv = document.getElementById('results');
+      resultsDiv.innerHTML = '';
+
+      // Step 1: 解析意图
+      const intent = parseIntent(input);
+      
+      resultsDiv.innerHTML += `
+        <div class="section">
+          <h2>步骤 1: 意图解析</h2>
+          <div class="info">
+            <p><strong>输入:</strong> "${intent.rawText}"</p>
+            <p><strong>类型:</strong> ${intent.type}</p>
+            <p><strong>分类:</strong> ${intent.category || '未识别'}</p>
+            <p><strong>关键词:</strong> ${intent.keywords.join(', ') || '无'}</p>
+          </div>
+        </div>
+      `;
+
+      // Step 2: 搜索商品
+      console.log('=== 开始搜索商品 ===');
+      console.log('关键词:', intent.keywords);
+      
+      const matched = searchNFTs(intent.keywords);
+
+      if (matched.length > 0) {
+        resultsDiv.innerHTML += `
+          <div class="section">
+            <h2>步骤 2: 匹配结果 (${matched.length} 个)</h2>
+            <div class="success">
+              <p><strong>✅ 成功匹配 ${matched.length} 个商品!</strong></p>
+            </div>
+            ${matched.map(nft => `
+              <div class="product">
+                <div class="product-name">${nft.name}</div>
+                <div class="product-desc">${nft.description}</div>
+                <div class="product-price">💰 ${nft.price.amount} ${nft.price.currency}</div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } else {
+        resultsDiv.innerHTML += `
+          <div class="section">
+            <h2>步骤 2: 匹配结果</h2>
+            <div class="error">
+              <p><strong>❌ 没有匹配到任何商品</strong></p>
+              <p>关键词: ${intent.keywords.join(', ')}</p>
+              <p>请检查关键词是否正确，或者尝试其他搜索词</p>
+            </div>
+          </div>
+        `;
+      }
+
+      console.log('=== 搜索完成 ===');
+      console.log('匹配结果数:', matched.length);
+    }
+
+    // 页面加载时自动运行
+    window.onload = () => {
+      runTest();
+    };
+  </script>
+</body>
+</html>

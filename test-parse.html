@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>意图解析测试</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 1000px;
+      margin: 50px auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    h1 { color: #333; }
+    .test-case {
+      background: white;
+      padding: 20px;
+      margin: 20px 0;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    .input { 
+      font-weight: bold; 
+      color: #333; 
+      margin-bottom: 10px;
+      font-size: 18px;
+    }
+    .result { margin-top: 10px; }
+    .keywords { 
+      display: inline-block;
+      background: #e9d5ff;
+      color: #7c3aed;
+      padding: 4px 12px;
+      border-radius: 16px;
+      margin: 4px;
+      font-size: 14px;
+    }
+    .budget { 
+      color: #16a34a;
+      font-weight: bold;
+    }
+    .type {
+      color: #ea580c;
+      font-weight: bold;
+    }
+    .confidence {
+      color: #0891b2;
+      font-weight: bold;
+    }
+    pre { 
+      background: #f0f0f0; 
+      padding: 15px; 
+      border-radius: 4px; 
+      overflow-x: auto;
+      font-size: 12px;
+    }
+    button {
+      background: #7c3aed;
+      color: white;
+      padding: 12px 24px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      margin: 10px 0;
+    }
+    button:hover {
+      background: #6d28d9;
+    }
+    input {
+      width: 100%;
+      padding: 12px;
+      border: 2px solid #e5e7eb;
+      border-radius: 8px;
+      font-size: 16px;
+      margin: 10px 0;
+    }
+    .section {
+      background: white;
+      padding: 20px;
+      margin: 20px 0;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+  </style>
+</head>
+<body>
+  <h1>🧪 意图解析测试工具</h1>
+  
+  <div class="section">
+    <h2>自定义测试</h2>
+    <input type="text" id="customInput" placeholder="输入要测试的文本，例如：周杰伦演唱会门票">
+    <button onclick="testCustom()">测试</button>
+    <div id="customResult"></div>
+  </div>
+
+  <div class="section">
+    <h2>预设测试用例</h2>
+    <button onclick="runAllTests()">运行所有测试</button>
+    <div id="results"></div>
+  </div>
+
+  <script>
+    // 降级解析函数（从 deepseekService.ts 复制）
+    function fallbackParse(userInput) {
+      const input = userInput.toLowerCase();
+
+      // 提取类型
+      let type = 'unknown';
+      if (input.includes('买') || input.includes('购买') || input.includes('入手') || input.includes('抢')) {
+        type = 'purchase';
+      } else if (input.includes('看') || input.includes('浏览') || input.includes('推荐') || input.includes('有什么')) {
+        type = 'browse';
+      } else if (input.includes('什么') || input.includes('怎么') || input.includes('为什么')) {
+        type = 'ask';
+      }
+
+      // 提取分类
+      let category = undefined;
+      if (
+        input.includes('nft') ||
+        input.includes('门票') ||
+        input.includes('艺术') ||
+        input.includes('收藏') ||
+        input.includes('数字藏品')
+      ) {
+        category = 'nft';
+      } else if (
+        input.includes('代币') ||
+        input.includes('币') ||
+        input.includes('token')
+      ) {
+        category = 'token';
+      } else if (
+        input.includes('服务') ||
+        input.includes('会员')
+      ) {
+        category = 'service';
+      }
+
+      // 提取关键词
+      const keywords = [];
+      const keywordPatterns = [
+        '演唱会',
+        '门票',
+        '周杰伦',
+        '五月天',
+        'bored ape',
+        'cryptopunk',
+        '艺术',
+        '游戏',
+        '音乐',
+        '数字艺术',
+        '收藏品',
+        '道具',
+        '头像',
+        'pfp',
+        '土地',
+        '虚拟地产',
+        'nba',
+        'top shot',
+        '篮球',
+        '体育',
+      ];
+
+      keywordPatterns.forEach((pattern) => {
+        if (input.includes(pattern.toLowerCase())) {
+          keywords.push(pattern);
+        }
+      });
+      
+      // 如果没有匹配到预定义关键词，尝试提取名词
+      if (keywords.length === 0) {
+        const nounPatterns = /([\u4e00-\u9fa5]{2,})/g;
+        const matches = input.match(nounPatterns);
+        if (matches) {
+          const excludeWords = ['想要', '想买', '购买', '寻找', '需要', '喜欢', '预算', '大概', '左右', '以太'];
+          matches.forEach(match => {
+            if (!excludeWords.includes(match) && match.length >= 2) {
+              keywords.push(match);
+            }
+          });
+        }
+      }
+
+      // 辅助函数：将中文数字转换为阿拉伯数字
+      const chineseToNumber = (text) => {
+        const chineseNumbers = {
+          '零': 0, '一': 1, '二': 2, '三': 3, '四': 4,
+          '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
+          '十': 10, '百': 100, '千': 1000, '万': 10000,
+        };
+        
+        const decimalMatch = text.match(/零点([一二三四五六七八九])/)
+          || text.match(/0点([一二三四五六七八九])/);
+        if (decimalMatch) {
+          const decimal = chineseNumbers[decimalMatch[1]] || 0;
+          return decimal / 10;
+        }
+        
+        let result = 0;
+        let temp = 0;
+        let prevUnit = 1;
+        
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i];
+          const num = chineseNumbers[char];
+          
+          if (num !== undefined) {
+            if (num >= 10) {
+              if (temp === 0) temp = 1;
+              prevUnit = num;
+              result += temp * prevUnit;
+              temp = 0;
+            } else {
+              temp = temp * 10 + num;
+            }
+          }
+        }
+        
+        result += temp;
+        return result > 0 ? result : null;
+      };
+
+      // 提取预算
+      let budget = undefined;
+      let budgetMatch = input.match(/(\d+\.?\d*)\s*(eth|以太坊|以太币|usdc|usdt)/i);
+      
+      if (budgetMatch) {
+        const currency = budgetMatch[2].toLowerCase();
+        let currencyCode = 'ETH';
+        
+        if (currency.includes('usdc')) currencyCode = 'USDC';
+        else if (currency.includes('usdt')) currencyCode = 'USDT';
+
+        budget = {
+          amount: parseFloat(budgetMatch[1]),
+          currency: currencyCode,
+        };
+      } else {
+        const chineseBudgetMatch = input.match(/([零一二三四五六七八九十百千万点]+)\s*(eth|以太坊|以太币|个?以太|usdc|usdt)/i);
+        
+        if (chineseBudgetMatch) {
+          const amount = chineseToNumber(chineseBudgetMatch[1]);
+          const currency = chineseBudgetMatch[2].toLowerCase();
+          
+          if (amount !== null) {
+            let currencyCode = 'ETH';
+            
+            if (currency.includes('usdc')) currencyCode = 'USDC';
+            else if (currency.includes('usdt')) currencyCode = 'USDT';
+
+            budget = {
+              amount,
+              currency: currencyCode,
+            };
+          }
+        }
+      }
+
+      // 提取链
+      let chain = undefined;
+      if (input.includes('polygon') || input.includes('马蹄链')) {
+        chain = 'polygon';
+      } else if (input.includes('base')) {
+        chain = 'base';
+      } else if (input.includes('arbitrum')) {
+        chain = 'arbitrum';
+      } else if (input.includes('ethereum') || input.includes('以太坊')) {
+        chain = 'ethereum';
+      }
+
+      // 计算置信度
+      let confidence = 0.5;
+      if (type !== 'unknown') confidence += 0.2;
+      if (category) confidence += 0.15;
+      if (keywords.length > 0) confidence += 0.1;
+      if (budget) confidence += 0.05;
+      confidence = Math.min(confidence, 1.0);
+
+      return {
+        type,
+        category,
+        keywords,
+        budget,
+        chain,
+        confidence,
+        rawText: userInput,
+      };
+    }
+
+    // 显示解析结果
+    function displayResult(input, result, container) {
+      const html = `
+        <div class="test-case">
+          <div class="input">📝 输入: "${input}"</div>
+          <div class="result">
+            <p><span class="type">类型:</span> ${result.type || '未识别'}</p>
+            <p><span class="type">分类:</span> ${result.category || '未识别'}</p>
+            <p><span class="type">关键词:</span> 
+              ${result.keywords.length > 0 
+                ? result.keywords.map(k => `<span class="keywords">${k}</span>`).join('') 
+                : '无'}
+            </p>
+            ${result.budget ? `<p><span class="budget">预算:</span> ${result.budget.amount} ${result.budget.currency}</p>` : ''}
+            ${result.chain ? `<p><span class="type">链:</span> ${result.chain}</p>` : ''}
+            <p><span class="confidence">置信度:</span> ${(result.confidence * 100).toFixed(0)}%</p>
+            <details>
+              <summary style="cursor: pointer; margin-top: 10px;">查看完整 JSON</summary>
+              <pre>${JSON.stringify(result, null, 2)}</pre>
+            </details>
+          </div>
+        </div>
+      `;
+      container.innerHTML += html;
+    }
+
+    // 测试自定义输入
+    function testCustom() {
+      const input = document.getElementById('customInput').value.trim();
+      if (!input) {
+        alert('请输入测试文本');
+        return;
+      }
+      
+      const result = fallbackParse(input);
+      const container = document.getElementById('customResult');
+      container.innerHTML = '';
+      displayResult(input, result, container);
+    }
+
+    // 运行所有预设测试
+    function runAllTests() {
+      const testCases = [
+        "周杰伦演唱会门票",
+        "周杰伦演唱会门票预算零点一eth",
+        "我想买一张周杰伦演唱会门票，预算 0.1 个以太坊",
+        "找一下五月天的演唱会门票",
+        "买个 Bored Ape，预算 15 ETH",
+        "给我推荐一些游戏道具",
+        "零点五eth的艺术品",
+        "NBA Top Shot 收藏品",
+      ];
+
+      const container = document.getElementById('results');
+      container.innerHTML = '';
+      
+      testCases.forEach(testCase => {
+        const result = fallbackParse(testCase);
+        displayResult(testCase, result, container);
+      });
+    }
+
+    // 页面加载时自动运行测试
+    window.onload = () => {
+      runAllTests();
+    };
+  </script>
+</body>
+</html>

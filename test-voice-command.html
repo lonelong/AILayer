@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>语音命令测试</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 50px auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    h1 { color: #7c3aed; }
+    .test-case {
+      background: white;
+      padding: 20px;
+      margin: 20px 0;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    .input { 
+      font-weight: bold; 
+      color: #333; 
+      margin-bottom: 10px;
+      font-size: 18px;
+    }
+    .result { 
+      margin-top: 10px;
+      padding: 15px;
+      border-radius: 8px;
+    }
+    .success { 
+      background: #d4edda;
+      color: #155724;
+      border: 1px solid #c3e6cb;
+    }
+    .error {
+      background: #f8d7da;
+      color: #721c24;
+      border: 1px solid #f5c6cb;
+    }
+    .info {
+      background: #d1ecf1;
+      color: #0c5460;
+      border: 1px solid #bee5eb;
+    }
+    pre { 
+      background: #f0f0f0; 
+      padding: 15px; 
+      border-radius: 4px; 
+      overflow-x: auto;
+      font-size: 12px;
+    }
+    button {
+      background: #7c3aed;
+      color: white;
+      padding: 12px 24px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      margin: 10px 5px;
+    }
+    button:hover {
+      background: #6d28d9;
+    }
+    input {
+      width: 100%;
+      padding: 12px;
+      border: 2px solid #e5e7eb;
+      border-radius: 8px;
+      font-size: 16px;
+      margin: 10px 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>🎤 语音命令测试</h1>
+  
+  <div class="test-case">
+    <h2>自定义测试</h2>
+    <input type="text" id="customInput" placeholder='输入要测试的命令，例如：购买第二个' value="购买第二个">
+    <button onclick="testCustom()">测试命令</button>
+    <div id="customResult"></div>
+  </div>
+
+  <div class="test-case">
+    <h2>预设测试用例</h2>
+    <button onclick="runAllTests()">运行所有测试</button>
+    <div id="results"></div>
+  </div>
+
+  <script>
+    // 语音命令解析函数（从 voiceCommandService.ts 复制）
+    function parseCommand(text) {
+      const input = text.toLowerCase().trim();
+      
+      console.log('🎤 解析语音命令:', text);
+      console.log('   - 转换后:', input);
+      
+      // 选择商品命令
+      const selectPatterns = [
+        // 匹配: "选择第一个" "购买第二个" "买第三个"
+        /(?:选择|购买|要|买)\s*(?:第)?\s*([\u4e00-\u5341\u96f61-9])\s*个?/,
+        // 匹配: "要第三个" "就选这个一"
+        /(?:就)?(?:要|选)\s*(?:这)?\s*(?:个|一个)?\s*([\u4e00-\u5341\u96f61-9])/,
+        // 匹配: "一号" "二号" "第三个"
+        /([\u4e00-\u5341\u96f61-9])\s*(?:号|个)/,
+        // 匹配: "第1个" "第2个"
+        /第\s*([1-9])\s*个?/,
+        // 匹配单独的数字
+        /^([\u4e00-\u5341\u96f61-9])$/,
+      ];
+      
+      for (let i = 0; i < selectPatterns.length; i++) {
+        const pattern = selectPatterns[i];
+        const match = input.match(pattern);
+        if (match) {
+          console.log(`   - 匹配模式 ${i + 1}:`, match[0]);
+          console.log('   - 捕获组:', match[1]);
+          const index = parseNumber(match[1]);
+          console.log('✅ 识别为选择命令:', { index, text: match[1] });
+          return {
+            type: 'select',
+            index,
+            rawText: text,
+          };
+        }
+      }
+      
+      console.log('⚠️ 未识别的命令');
+      return {
+        type: 'unknown',
+        rawText: text,
+      };
+    }
+    
+    // 数字转换
+    function parseNumber(text) {
+      const cleanText = text.trim();
+      
+      const chineseNumbers = {
+        '一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
+        '六': 6, '七': 7, '八': 8, '九': 9, '十': 10,
+        '壹': 1, '贰': 2, '叁': 3, '肆': 4, '伍': 5,
+        '陆': 6, '柒': 7, '捌': 8, '玖': 9, '拾': 10,
+        '1': 1, '2': 2, '3': 3, '4': 4, '5': 5,
+        '6': 6, '7': 7, '8': 8, '9': 9,
+      };
+      
+      const num = chineseNumbers[cleanText];
+      console.log('   - 数字转换:', cleanText, '→', num || 1);
+      return num || 1;
+    }
+
+    // 显示结果
+    function displayResult(input, result, container) {
+      const isSuccess = result.type === 'select';
+      const html = `
+        <div class="result ${isSuccess ? 'success' : 'error'}">
+          <strong>输入:</strong> "${input}"<br>
+          <strong>类型:</strong> ${result.type}<br>
+          ${result.index ? `<strong>索引:</strong> ${result.index}<br>` : ''}
+          ${isSuccess 
+            ? `<strong>✅ 成功识别!</strong> 将选择第 ${result.index} 个商品`
+            : '<strong>❌ 未识别</strong> 请检查命令格式'}
+        </div>
+      `;
+      container.innerHTML = html;
+    }
+
+    // 测试自定义输入
+    function testCustom() {
+      const input = document.getElementById('customInput').value.trim();
+      if (!input) {
+        alert('请输入测试文本');
+        return;
+      }
+      
+      console.clear();
+      const result = parseCommand(input);
+      const container = document.getElementById('customResult');
+      displayResult(input, result, container);
+    }
+
+    // 运行所有测试
+    function runAllTests() {
+      const testCases = [
+        "选择第一个",
+        "购买第二个",
+        "买第三个",
+        "要第一个",
+        "就选这个一",
+        "一号",
+        "二号",
+        "第1个",
+        "第2个",
+        "1",
+        "2",
+        "三",
+      ];
+
+      const container = document.getElementById('results');
+      container.innerHTML = '';
+      
+      console.clear();
+      console.log('=== 开始批量测试 ===');
+      
+      testCases.forEach((testCase, idx) => {
+        console.log(`\n--- 测试 ${idx + 1}: ${testCase} ---`);
+        const result = parseCommand(testCase);
+        
+        const isSuccess = result.type === 'select';
+        const resultDiv = document.createElement('div');
+        resultDiv.className = `result ${isSuccess ? 'success' : 'error'}`;
+        resultDiv.style.marginBottom = '10px';
+        resultDiv.innerHTML = `
+          <strong>${idx + 1}. "${testCase}"</strong><br>
+          类型: ${result.type}
+          ${result.index ? ` | 索引: ${result.index}` : ''}
+          ${isSuccess ? ' ✅' : ' ❌'}
+        `;
+        container.appendChild(resultDiv);
+      });
+      
+      console.log('\n=== 测试完成 ===');
+    }
+
+    // 页面加载时自动运行
+    window.onload = () => {
+      runAllTests();
+    };
+  </script>
+</body>
+</html>
