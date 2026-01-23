@@ -1,19 +1,13 @@
 import type { PaymentResult } from './payment';
 
-<<<<<<< HEAD
-// 交易记录
-export interface Transaction {
-  id: string;
-=======
 // 交易状态
 export type TransactionStatus = 'pending' | 'success' | 'failed';
 
 // 交易记录
 export interface Transaction {
   id: string;
-  txHash?: string;  // 新增: 交易哈希
-  status: TransactionStatus;  // 新增: 交易状态
->>>>>>> 69ef4f6 (initial commit)
+  txHash?: string;  // 交易哈希
+  status: TransactionStatus;  // 交易状态
   result: PaymentResult;
   nft: {
     id: string;
@@ -26,11 +20,8 @@ export interface Transaction {
     chain: string;
   };
   createdAt: number;
-<<<<<<< HEAD
-=======
-  confirmedAt?: number;  // 新增: 确认时间
-  blockNumber?: number;  // 新增: 区块号
->>>>>>> 69ef4f6 (initial commit)
+  confirmedAt?: number;  // 确认时间
+  blockNumber?: number;  // 区块号
 }
 
 // 交易列表

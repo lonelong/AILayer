@@ -22,7 +22,7 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
   const [stats] = useState(transactionService.getStats());
   const [filter, setFilter] = useState<'all' | 'success' | 'failed' | 'pending'>('all');
   const [showTicket, setShowTicket] = useState(false);
-  const [selectedNFT, setSelectedNFT] = useState<NFT | null>(null);
+  const [selectedNFT, setSelectedNFT] = useState<Transaction['nft'] | null>(null);
 
   const filteredTransactions = history.transactions.filter((tx) => {
     if (filter === 'success') return tx.status === 'success';
@@ -46,15 +46,9 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
   };
 
   // 查看电子票
-  const handleViewTicket = (nft: NFT) => {
+  const handleViewTicket = (nft: Transaction['nft']) => {
     setSelectedNFT(nft);
     setShowTicket(true);
-  };
-
-  // 判断是否是演唱会门票
-  const isTicket = (nft: NFT): boolean => {
-    return nft.category === 'nft' && 
-           (nft.collection.includes('Ticket') || nft.collection.includes('演唱会'));
   };
 
   return (
@@ -362,7 +356,7 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-600">票号</span>
-                  <span className="font-mono text-sm">#{selectedNFT.tokenId}</span>
+                  <span className="font-mono text-sm">#{selectedNFT.id}</span>
                 </div>
               </div>
 

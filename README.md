@@ -218,7 +218,6 @@ MIT License
 
 ## 🙏 致谢
 
-- [Anthropic Claude](https://www.anthropic.com/) - AI 能力支持
 - [ethers.js](https://docs.ethers.org/) - 以太坊交互
 - [Tailwind CSS](https://tailwindcss.com/) - UI 样式
 - [Zustand](https://github.com/pmndrs/zustand) - 状态管理

@@ -58,7 +58,7 @@ export const WelcomeScreen = ({ onStart, onStartWakeWord }: WelcomeScreenProps) 
           {/* 唤醒词模式按钮（推荐） */}
           <button
             onClick={onStartWakeWord}
-            className="hidden group relative px-8 py-4 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-full font-semibold text-lg hover:from-purple-700 hover:to-pink-700 transition-all duration-300 hover:scale-105 hover:shadow-2xl shadow-lg w-full sm:w-auto"
+            className="group relative px-8 py-4 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-full font-semibold text-lg hover:from-purple-700 hover:to-pink-700 transition-all duration-300 hover:scale-105 hover:shadow-2xl shadow-lg w-full sm:w-auto"
           >
             <span className="flex items-center gap-2 justify-center">
               <Volume2 className="w-6 h-6 group-hover:animate-pulse" />

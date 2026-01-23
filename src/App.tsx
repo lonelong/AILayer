@@ -69,7 +69,25 @@ function App() {
       }
     };
   }, [wakeWordMode]);
-
+// 🆕 唤醒词保活机制（确保一直在监听）
+useEffect(() => {
+  if (!wakeWordMode) return;
+  
+  const keepAlive = setInterval(() => {
+    const state = wakeWordService.getState();
+    
+    // 如果应该监听但停了，恢复它
+    if (state.isActive && !state.isAwake) {
+      try {
+        wakeWordService.resume();
+      } catch (error) {
+        // 忽略错误
+      }
+    }
+  }, 3000); // 每3秒检查一次
+  
+  return () => clearInterval(keepAlive);
+}, [wakeWordMode]);
   // 🆕 启动唤醒词模式
   const handleStartWakeWord = async () => {
     try {
@@ -93,28 +111,147 @@ function App() {
       setWakeWordMode(false);
     }
   };
-  // 🆕 处理唤醒词命令
+// 🆕 处理唤醒词命令（智能路由版 - 完全修复版）
 const handleWakeWordCommand = async (command: string) => {
+  const currentMatchedProducts = useAppStore.getState().matchedProducts;
+  const currentCurrentState = useAppStore.getState().currentState;
+  const currentPaymentPlan = useAppStore.getState().paymentPlan;
+  
   console.log('🎯 处理唤醒词命令:', command);
+  console.log('   - 当前状态:', currentCurrentState);
+  console.log('   - 商品数量:', currentMatchedProducts.length);
+  console.log('   - 支付计划存在:', !!currentPaymentPlan);  // ✅ 改为检查 paymentPlan
+  
+  wakeWordService.pause();
+  setInterimVoiceText('');
 
-  switch (currentState) {
-    case 'welcome':
-      await processShoppingIntent(command);
-      break;
+  try {
+    // 🔥 最高优先级：支付确认对话框
+    // ✅ 修复：不依赖 showConfirm，改用 currentState 和 currentPaymentPlan
+    if (currentPaymentPlan && currentCurrentState === 'payment_planning') {
+      console.log('🔥 检测到支付流程，解析支付命令');
+      
+      // 先解析命令，看是不是确认或取消
+      const parsedCommand = voiceCommandService.parseCommand(command);
+      const lowerCommand = command.toLowerCase().trim();
+      
+      // 如果是确认或取消命令，路由到支付确认
+      const isConfirmCommand = 
+        lowerCommand.includes('确认') || 
+        lowerCommand.includes('支付') || 
+        lowerCommand.includes('购买') ||
+        lowerCommand.includes('付款') ||
+        lowerCommand.includes('好的') ||
+        lowerCommand.includes('取消') ||
+        lowerCommand.includes('返回') ||
+        parsedCommand.type === 'confirm';
+      
+      if (isConfirmCommand) {
+        console.log('   → 路由到: 支付确认');
+        await processPaymentConfirmation(command);
+        return;
+      }
+    }
+    // 优先级2：如果有商品列表，尝试解析为选择命令
+    if (currentMatchedProducts.length > 0) {
+      console.log('🔥 检测到商品列表存在，先尝试解析为选择命令');
+      
+      const parsedCommand = voiceCommandService.parseCommand(command);
+      console.log('   - 命令解析结果:', {
+        type: parsedCommand.type,
+        index: parsedCommand.index,
+        rawText: parsedCommand.rawText
+      });
+      
+      // 如果解析为选择、取消或返回命令，直接处理
+      if (parsedCommand.type === 'select') {
+        console.log('   → 确认为选择命令，直接处理');
+        await processProductSelection(command);
+        return;
+      }
+      
+      if (parsedCommand.type === 'cancel' || parsedCommand.type === 'back') {
+        console.log('   → 确认为取消/返回命令');
+        reset();
+        return;
+      }
+      
+      // 如果是 unknown，也尝试当作选择命令处理
+      if (parsedCommand.type === 'unknown') {
+        console.log('   → 命令类型未知，但有商品列表，尝试当作选择命令');
+        await processProductSelection(command);
+        return;
+      }
+    }
 
-    case 'showing_products':
-    case 'payment_planning':
-      await processProductSelection(command);
-      break;
+    // 优先级3: 解析命令类型
+    const parsedCommand = voiceCommandService.parseCommand(command);
+    console.log('   - 命令解析结果:', {
+      type: parsedCommand.type,
+      index: parsedCommand.index,
+      rawText: parsedCommand.rawText
+    });
 
-    default:
-      console.log('当前状态不支持唤醒词命令:', currentState);
+    // 如果是取消/返回命令
+    if (parsedCommand.type === 'cancel' || parsedCommand.type === 'back') {
+      console.log('   → 路由到: 返回首页');
+      reset();
+      return;
+    }
+
+    // 优先级4: 根据状态路由
+    switch (currentCurrentState) {
+      case 'welcome':
+        console.log('   → 路由到: 购物意图');
+        await processShoppingIntent(command);
+        break;
+
+      case 'showing_products':
+      case 'payment_planning':
+        console.log('   → 路由到: 商品选择（兜底）');
+        await processProductSelection(command);
+        break;
+
+      default:
+        console.log('   → 当前状态不支持唤醒词命令');
+        setError('当前状态不支持该命令');
+    }
+  } catch (error: any) {
+    console.error('❌ 命令处理失败:', error);
+    setError(error.message || '命令处理失败');
+  } finally {
+    setTimeout(() => {
+      // 🔥 直接检查 service 状态而不是依赖闭包
+      const serviceState = wakeWordService.getState();
+      if (serviceState.isActive) {
+        console.log('▶️ 恢复唤醒词监听');
+        wakeWordService.resume();
+      }
+    }, 1500);
   }
 };
 // 🆕 处理购物意图
 const processShoppingIntent = async (text: string) => {
   try {
+    // 🔥 从 store 获取最新值，避免闭包问题
+    const currentMatchedProducts = useAppStore.getState().matchedProducts;
+    const currentCurrentState = useAppStore.getState().currentState;
+    
     console.log('🛍️ 处理购物意图:', text);
+    console.log('   - 当前商品数量:', currentMatchedProducts.length);
+    console.log('   - 当前状态:', currentCurrentState);
+    
+    // 🔥 关键：如果已经有商品且命令看起来像选择命令，不要清空
+    if (currentMatchedProducts.length > 0) {
+      const parsedCommand = voiceCommandService.parseCommand(text);
+      console.log('   - 命令类型检测:', parsedCommand.type);
+      if (parsedCommand.type === 'select' || parsedCommand.type === 'unknown') {
+        console.warn('⚠️ 已有商品列表，且命令可能是选择命令，不处理为购物意图');
+        setError('请说“选择第一个”、“选择第二个”或“购买第X个”');
+        return;
+      }
+    }
+    
     setVoiceInput(text);
     setInterimVoiceText('');
 
@@ -126,7 +263,7 @@ const processShoppingIntent = async (text: string) => {
 
     console.log('🔍 [3/3] 开始匹配商品...');
     const products = await catalogService.matchProducts(intent);
-    console.log('✅ [3/3] 商品匹配完成');
+    console.log('✅ [3/3] 商品匹配完成，数量:', products.length);
     setMatchedProducts(products);
 
     if (products.length === 0) {
@@ -134,7 +271,16 @@ const processShoppingIntent = async (text: string) => {
       setError('未找到匹配的商品，请重新描述您的需求');
       setState('error');
     } else {
+      console.log('✅ 设置状态为: showing_products');
       setState('showing_products');
+      
+      // 🔥 关键：立即验证状态是否正确设置
+     setTimeout(() => {
+        const verifyState = useAppStore.getState();
+        console.log('🔍 验证状态设置：');
+        console.log('   - currentState:', verifyState.currentState);
+        console.log('   - matchedProducts.length:', verifyState.matchedProducts.length);
+      }, 100);
     }
   } catch (error: any) {
     console.error('❌ 处理购物意图失败:', error);
@@ -145,22 +291,33 @@ const processShoppingIntent = async (text: string) => {
 // 🆕 处理商品选择
 const processProductSelection = async (command: string) => {
   try {
+       // 🔥 关键修复：直接从 store 获取最新值，避免闭包问题
+    const currentMatchedProducts = useAppStore.getState().matchedProducts;
+
     console.log('📝 解析选择命令:', command);
+    setInterimVoiceText('');
+    
     const parsedCommand = voiceCommandService.parseCommand(command);
+    console.log('📋 解析结果:', parsedCommand);
     
     if (parsedCommand.type === 'select' && parsedCommand.index) {
-      if (parsedCommand.index > 0 && parsedCommand.index <= matchedProducts.length) {
-        const selectedProduct = matchedProducts[parsedCommand.index - 1];
+      // 选择商品
+      if (parsedCommand.index > 0 && parsedCommand.index <= currentMatchedProducts.length) {
+        const selectedProduct = currentMatchedProducts[parsedCommand.index - 1];
         console.log('✅ 选择商品:', selectedProduct.name);
         await handleSelectProduct(selectedProduct);
       } else {
-        setError(`没有第 ${parsedCommand.index} 个商品，当前共有 ${matchedProducts.length} 个商品`);
+        setError(`没有第 ${parsedCommand.index} 个商品，当前共有 ${currentMatchedProducts.length} 个商品`);
       }
     } else if (parsedCommand.type === 'cancel' || parsedCommand.type === 'back') {
+      // 取消/返回
       reset();
+    } else if (parsedCommand.type === 'unknown') {
+      // 🔥 关键修复：不要当作新购物需求
+      console.warn('⚠️ 未识别的选择命令:', command);
+      setError('请说"选择第一个"、"选择第二个"或"购买第X个"');
     } else {
-      // 如果不是选择命令，可能是新的购物需求
-      await processShoppingIntent(command);
+      setError('当前页面只支持选择商品命令');
     }
   } catch (error: any) {
     console.error('❌ 处理选择命令失败:', error);
@@ -209,7 +366,42 @@ const processProductSelection = async (command: string) => {
   }
     }
   };
-
+// 🆕 处理支付确认
+const processPaymentConfirmation = async (command: string) => {
+  try {
+    console.log('💳 解析支付命令:', command);
+    setInterimVoiceText('');  // 清空语音文本
+    
+    const lowerCommand = command.toLowerCase().trim();
+    
+    // 检查是否包含确认关键词
+    if (lowerCommand.includes('确认') || 
+        lowerCommand.includes('支付') || 
+        lowerCommand.includes('购买') ||
+        lowerCommand.includes('付款') ||
+        lowerCommand.includes('ok') ||
+        lowerCommand.includes('好的')) {
+      console.log('✅ 确认支付');
+      await handleConfirmPayment();
+    } 
+    // 检查是否包含取消关键词
+    else if (lowerCommand.includes('取消') || 
+             lowerCommand.includes('返回') ||
+             lowerCommand.includes('不要') ||
+             lowerCommand.includes('算了')) {
+      console.log('❌ 取消支付');
+      handleCancelPayment();
+    } 
+    // 未识别的命令
+    else {
+      console.log('⚠️ 未识别的支付命令:', command);
+      setError('请说"确认支付"或"取消支付"');
+    }
+  } catch (error: any) {
+    console.error('❌ 处理支付确认失败:', error);
+    setError(error.message || '命令识别失败');
+  }
+};
   // 选择商品
   const handleSelectProduct = async (nft: NFT) => {
     console.log('🛍️ 开始选择商品:', nft.name);
@@ -313,20 +505,29 @@ const processProductSelection = async (command: string) => {
   };
 
   // 确认支付
-  const handleConfirmPayment = async () => {
-    if (!paymentPlan) return;
+const handleConfirmPayment = async () => {
+  // 🔥 关键修复：从 store 获取最新值，避免闭包问题
+  const currentPaymentPlan = useAppStore.getState().paymentPlan;
+  
+  console.log('💰 handleConfirmPayment 被调用');
+  console.log('   - paymentPlan 存在:', !!currentPaymentPlan);
+  
+  if (!currentPaymentPlan) {
+    console.error('❌ paymentPlan 不存在，无法执行支付');
+    return;
+  }
 
-    setShowConfirm(false);
-    setState('payment_executing');
+  setShowConfirm(false);
+  setState('payment_executing');
 
-    try {
-      console.log('🚀 开始执行支付流程');
-      console.log('   - 总步骤数:', paymentPlan.steps.length);
-      
-      let updatedPlan = { ...paymentPlan };
+  try {
+    console.log('🚀 开始执行支付流程');
+    console.log('   - 总步骤数:', currentPaymentPlan.steps.length);
+    
+    let updatedPlan = { ...currentPaymentPlan };  // ← 使用 currentPaymentPlan
 
-      // 执行每个步骤
-      for (const step of paymentPlan.steps) {
+    // 执行每个步骤
+    for (const step of currentPaymentPlan.steps) {  // ← 使用 currentPaymentPlan
         console.log(`
 🔹 步骤: ${step.name}`);
         setCurrentStepId(step.id);
@@ -343,8 +544,8 @@ const processProductSelection = async (command: string) => {
           // 根据步骤类型执行不同操作
           switch (step.id) {
             case 'switch-network':
-              console.log('🔄 切换网络到:', paymentPlan.nft.chain);
-              await walletService.switchNetwork(paymentPlan.nft.chain);
+              console.log('🔄 切换网络到:', currentPaymentPlan.nft.chain);
+              await walletService.switchNetwork(currentPaymentPlan.nft.chain);
               
               // ✅ 关键修复：切换网络后必须刷新钱包信息并验证
               console.log('🔄 刷新钱包信息...');
@@ -357,13 +558,13 @@ const processProductSelection = async (command: string) => {
               setWallet(updatedWallet);
               console.log('✅ 钱包信息已更新');
               console.log('   - 新链 ID:', updatedWallet.chainId);
-              console.log('   - 新链名称:', paymentPlan.targetChainName);
+              console.log('   - 新链名称:', currentPaymentPlan.targetChainName);
               console.log('   - 新余额:', updatedWallet.balance, 'ETH');
               
               // ✅ 关键验证：确认切换到了正确的链
-              if (updatedWallet.chainId !== paymentPlan.targetChainId) {
+              if (updatedWallet.chainId !== currentPaymentPlan.targetChainId) {
                 throw new Error(
-                  `网络切换失败：期望链 ID ${paymentPlan.targetChainId}，实际链 ID ${updatedWallet.chainId}`
+                  `网络切换失败：期望链 ID ${currentPaymentPlan.targetChainId}，实际链 ID ${updatedWallet.chainId}`
                 );
               }
               
@@ -372,7 +573,7 @@ const processProductSelection = async (command: string) => {
 
             case 'check-balance':
               const hasEnough = await walletService.checkBalance(
-                paymentPlan.nft.price.amount.toString()
+                currentPaymentPlan.nft.price.amount.toString()
               );
               if (!hasEnough) {
                 throw new Error('账户余额不足');
@@ -412,9 +613,9 @@ const processProductSelection = async (command: string) => {
           
           // 🆕 分析步骤失败原因
           const suggestion = recoveryService.analyzeError(stepError, {
-            chain: paymentPlan.nft.chain,
+            chain: currentPaymentPlan.nft.chain,
             balance: wallet?.balance,
-            required: paymentPlan.nft.price.amount,
+            required: currentPaymentPlan.nft.price.amount,
           });
           
           setRecoverySuggestion(suggestion);
@@ -447,10 +648,10 @@ const processProductSelection = async (command: string) => {
 
       // 🆕 使用恢复服务分析错误
       const suggestion = recoveryService.analyzeError(error, {
-        chain: paymentPlan?.nft.chain,
-        nft: paymentPlan?.nft,
+        chain: currentPaymentPlan?.nft.chain,
+        nft: currentPaymentPlan?.nft,
         balance: wallet?.balance,
-        required: paymentPlan?.nft.price.amount,
+        required: currentPaymentPlan?.nft.price.amount,
       });
       
       setRecoverySuggestion(suggestion);
@@ -464,8 +665,8 @@ const processProductSelection = async (command: string) => {
       setPaymentResult(failedResult);
       
       // 保存失败的交易记录
-      if (paymentPlan) {
-        transactionService.saveTransaction(failedResult, paymentPlan.nft);
+      if (currentPaymentPlan) {
+        transactionService.saveTransaction(failedResult, currentPaymentPlan.nft);
       }
       
       setState('error');
@@ -503,15 +704,18 @@ const processProductSelection = async (command: string) => {
   const handleRecoveryAction = async (action: RecoveryAction) => {
     console.log('🔧 执行恢复操作:', action.type, action.label);
     
+    // 🔥 从 store 获取最新值，避免闭包问题
+    const state = useAppStore.getState();
+    
     switch (action.type) {
       case 'retry':
         // 重试当前操作
         setRecoverySuggestion(null);
         
-        if (currentState === 'showing_products' && matchedProducts.length > 0) {
+        if (state.currentState === 'showing_products' && state.matchedProducts.length > 0) {
           // 如果在商品列表页面，让用户重新选择
           setState('showing_products');
-        } else if (paymentPlan) {
+        } else if (state.paymentPlan) {
           // 如果在支付流程中，重试支付
           await handleConfirmPayment();
         }
