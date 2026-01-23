@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { transactionService } from '@/services/transactionService';
 import type { Transaction } from '@/types/transaction';
+import type { NFT } from '@/types/nft';
 import {
   Clock,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   Trash2,
   TrendingUp,
   Package,
+  QrCode,
 } from 'lucide-react';
 
 interface TransactionHistoryProps {
@@ -18,11 +20,14 @@ interface TransactionHistoryProps {
 export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
   const [history] = useState(transactionService.getHistory());
   const [stats] = useState(transactionService.getStats());
-  const [filter, setFilter] = useState<'all' | 'success' | 'failed'>('all');
+  const [filter, setFilter] = useState<'all' | 'success' | 'failed' | 'pending'>('all');
+  const [showTicket, setShowTicket] = useState(false);
+  const [selectedNFT, setSelectedNFT] = useState<NFT | null>(null);
 
   const filteredTransactions = history.transactions.filter((tx) => {
-    if (filter === 'success') return tx.result.success;
-    if (filter === 'failed') return !tx.result.success;
+    if (filter === 'success') return tx.status === 'success';
+    if (filter === 'failed') return tx.status === 'failed';
+    if (filter === 'pending') return tx.status === 'pending';
     return true;
   });
 
@@ -40,18 +45,16 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
     }
   };
 
-  const getExplorerUrl = (tx: Transaction) => {
-    if (!tx.result.txHash) return '#';
+  // 查看电子票
+  const handleViewTicket = (nft: NFT) => {
+    setSelectedNFT(nft);
+    setShowTicket(true);
+  };
 
-    const explorers: Record<string, string> = {
-      ethereum: 'https://etherscan.io',
-      sepolia: 'https://sepolia.etherscan.io',
-      polygon: 'https://polygonscan.com',
-      base: 'https://basescan.org',
-    };
-
-    const baseUrl = explorers[tx.nft.chain] || explorers.ethereum;
-    return `${baseUrl}/tx/${tx.result.txHash}`;
+  // 判断是否是演唱会门票
+  const isTicket = (nft: NFT): boolean => {
+    return nft.category === 'nft' && 
+           (nft.collection.includes('Ticket') || nft.collection.includes('演唱会'));
   };
 
   return (
@@ -102,6 +105,19 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
             </div>
           </div>
 
+          <div className="bg-amber-50 rounded-xl p-4">
+            <div className="flex items-center gap-3 mb-2">
+              <Clock className="w-5 h-5 text-amber-600" />
+              <span className="text-sm text-amber-800 font-semibold">处理中</span>
+            </div>
+            <div className="text-2xl font-bold text-amber-600">
+              {stats.pending}
+            </div>
+          </div>
+        </div>
+
+        {/* 总花费 */}
+        {/* <div className="px-6 pb-6 border-b">
           <div className="bg-purple-50 rounded-xl p-4">
             <div className="flex items-center gap-3 mb-2">
               <TrendingUp className="w-5 h-5 text-purple-600" />
@@ -113,7 +129,7 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
               {stats.totalSpent.toFixed(4)} ETH
             </div>
           </div>
-        </div>
+        </div> */}
 
         {/* 筛选按钮 */}
         <div className="p-6 border-b flex items-center justify-between">
@@ -147,6 +163,16 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
               }`}
             >
               失败 ({stats.failed})
+            </button>
+            <button
+              onClick={() => setFilter('pending')}
+              className={`px-4 py-2 rounded-lg font-semibold transition-colors ${
+                filter === 'pending'
+                  ? 'bg-amber-500 text-white'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              处理中 ({stats.pending})
             </button>
           </div>
 
@@ -199,15 +225,22 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
                         </div>
                         <div
                           className={`flex items-center gap-1 px-3 py-1 rounded-full text-sm font-semibold flex-shrink-0 ml-2 ${
-                            tx.result.success
+                            tx.status === 'success'
                               ? 'bg-green-100 text-green-700'
+                              : tx.status === 'pending'
+                              ? 'bg-amber-100 text-amber-700'
                               : 'bg-red-100 text-red-700'
                           }`}
                         >
-                          {tx.result.success ? (
+                          {tx.status === 'success' ? (
                             <>
                               <CheckCircle2 className="w-4 h-4" />
                               成功
+                            </>
+                          ) : tx.status === 'pending' ? (
+                            <>
+                              <Clock className="w-4 h-4" />
+                              处理中
                             </>
                           ) : (
                             <>
@@ -227,10 +260,12 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
                         </span>
                       </div>
 
-                      {tx.result.success && tx.result.txHash && (
-                        <code className="block text-xs bg-white p-2 rounded border border-gray-200 truncate">
-                          {tx.result.txHash}
-                        </code>
+                      {tx.txHash && (
+                        <div className="mb-2">
+                          <code className="block text-xs bg-white p-2 rounded border border-gray-200 truncate">
+                            {tx.txHash}
+                          </code>
+                        </div>
                       )}
 
                       {!tx.result.success && tx.result.error && (
@@ -242,13 +277,23 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
 
                     {/* 操作按钮 */}
                     <div className="flex flex-col gap-2 flex-shrink-0">
-                      {tx.result.success && tx.result.txHash && (
+                      {/* 查看电子票按钮 (仅演唱会门票且成功) */}
+                      {tx.status === 'success' && (
+                        <button
+                          onClick={() => handleViewTicket(tx.nft)}
+                          className="p-2 bg-purple-100 text-purple-600 rounded-lg hover:bg-purple-200 transition-colors flex items-center gap-1"
+                          title="查看电子票"
+                        >
+                          <QrCode className="w-4 h-4" />
+                        </button>
+                      )}
+                      {tx.txHash && (
                         <a
-                          href={getExplorerUrl(tx)}
+                          href={transactionService.getExplorerUrl(tx.txHash, tx.nft.chain)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors"
-                          title="在区块链浏览器中查看"
+                          className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors flex items-center gap-1"
+                          title="在 Etherscan 查看"
                         >
                           <ExternalLink className="w-4 h-4" />
                         </a>
@@ -268,6 +313,79 @@ export const TransactionHistory = ({ onClose }: TransactionHistoryProps) => {
           )}
         </div>
       </div>
+
+      {/* 电子票弹窗 */}
+      {showTicket && selectedNFT && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[60] p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden">
+            {/* 头部 */}
+            <div className="bg-gradient-to-r from-purple-500 to-pink-500 p-6 text-white">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-2xl font-bold">电子门票</h3>
+                <button
+                  onClick={() => setShowTicket(false)}
+                  className="p-2 hover:bg-white/20 rounded-full transition-colors"
+                >
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+              <p className="text-purple-100">{selectedNFT.name}</p>
+            </div>
+
+            {/* 二维码区域 */}
+            <div className="p-8">
+              <div className="bg-white border-4 border-purple-500 rounded-2xl p-6 mb-6">
+                {/* 模拟二维码 */}
+                <div className="aspect-square bg-gradient-to-br from-purple-100 to-pink-100 rounded-xl flex items-center justify-center">
+                  <QrCode className="w-32 h-32 text-purple-500" />
+                </div>
+                <p className="text-center text-sm text-gray-500 mt-4">
+                  请在演唱会当天出示此二维码
+                </p>
+              </div>
+
+              {/* 门票信息 */}
+              <div className="space-y-3 mb-6">
+                <div className="flex justify-between">
+                  <span className="text-gray-600">演出时间</span>
+                  <span className="font-semibold">2024-12-31 19:30</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">演出地点</span>
+                  <span className="font-semibold">上海体育场</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">座位信息</span>
+                  <span className="font-semibold">VIP A区 5排 8座</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">票号</span>
+                  <span className="font-mono text-sm">#{selectedNFT.tokenId}</span>
+                </div>
+              </div>
+
+              {/* 提示 */}
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+                <p className="text-sm text-amber-800">
+                  📱 请保持手机电量充足，并提前下载保存截图
+                </p>
+              </div>
+            </div>
+
+            {/* 底部按钮 */}
+            <div className="p-6 pt-0">
+              <button
+                onClick={() => setShowTicket(false)}
+                className="w-full py-3 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-xl font-semibold hover:shadow-lg transition-all"
+              >
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

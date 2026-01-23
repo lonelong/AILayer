@@ -1,6 +1,7 @@
 import { ethers } from 'ethers';
 import type { PaymentPlan, PaymentResult } from '@/types/payment';
 import { walletService } from './walletService';
+import { transactionService } from './transactionService';
 
 // 支付执行服务
 class ExecutorService {
@@ -14,22 +15,50 @@ class ExecutorService {
         throw new Error('钱包未连接');
       }
 
-      // 模拟 NFT 购买交易
-      // 在实际应用中，这里应该调用 NFT 市场的智能合约
-      const tx = await signer.sendTransaction({
-        to: nft.contractAddress,
+      console.log('📦 准备调用合约...');
+      console.log('   - 合约地址:', nft.contractAddress);
+      console.log('   - 支付金额:', nft.price.amount, nft.price.currency);
+
+      // 🆕 调用真实的 mint() 函数
+      const contract = new ethers.Contract(
+        nft.contractAddress,
+        [
+          // 🆕 只需要 mint 函数的 ABI
+          'function mint() payable',
+        ],
+        signer
+      );
+
+      console.log('📤 调用 mint() 函数...');
+      
+      // 调用 mint() 并支付 ETH
+      const tx = await contract.mint({
         value: ethers.parseEther(nft.price.amount.toString()),
-        data: this.encodeNFTPurchase(nft.tokenId),
       });
 
-      console.log('交易已发送:', tx.hash);
+      console.log('📤 交易已发送:', tx.hash);
+
+      // ✅ 改动1: 交易发起后立即写入 pending 记录
+      transactionService.createPendingTransaction(tx.hash, nft);
 
       // 等待交易确认
+      console.log('⏳ 等待交易确认...');
       const receipt = await tx.wait();
       
       if (!receipt) {
         throw new Error('交易确认失败');
       }
+
+      console.log('✅ 交易已确认:', receipt.hash);
+      console.log('   - 区块号:', receipt.blockNumber);
+      console.log('   - Gas 使用:', receipt.gasUsed.toString());
+
+      // ✅ 改动2: 交易确认后更新为 success
+      transactionService.updateTransactionSuccess(
+        receipt.hash,
+        receipt.blockNumber,
+        nft
+      );
 
       return {
         success: true,
@@ -39,24 +68,22 @@ class ExecutorService {
         timestamp: Date.now(),
       };
     } catch (error: any) {
-      console.error('支付执行失败:', error);
+      console.error('❌ 支付执行失败:', error);
+      
+      // 如果有 txHash，更新交易为失败状态
+      if (error.transaction?.hash) {
+        transactionService.updateTransactionFailed(
+          error.transaction.hash,
+          error.message || '支付失败'
+        );
+      }
+      
       return {
         success: false,
         error: error.message || '支付失败',
         timestamp: Date.now(),
       };
     }
-  }
-
-  // 编码 NFT 购买数据
-  private encodeNFTPurchase(tokenId: string): string {
-    // 这是一个简化的示例
-    // 实际应该根据具体的 NFT 市场合约来编码
-    const iface = new ethers.Interface([
-      'function purchaseNFT(uint256 tokenId)',
-    ]);
-    
-    return iface.encodeFunctionData('purchaseNFT', [tokenId]);
   }
 
   // 估算 Gas

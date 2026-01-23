@@ -4,9 +4,10 @@ import { useState } from 'react';
 interface VoiceInputProps {
   onResult: (text: string) => void;
   isListening: boolean;
+  interimText?: string;  // 🆕 新增：实时识别文本
 }
 
-export const VoiceInput = ({ onResult, isListening }: VoiceInputProps) => {
+export const VoiceInput = ({ onResult, isListening, interimText }: VoiceInputProps) => {
   return (
     <div className="flex flex-col items-center justify-center min-h-[400px] p-8">
       <div className="relative">
@@ -44,9 +45,22 @@ export const VoiceInput = ({ onResult, isListening }: VoiceInputProps) => {
         </p>
         <p className="text-gray-600 text-sm">
           {isListening
-            ? '说完后会自动停止'
+            ? '请尽情说出你的需求，说完会自动结束'
             : '例如：我想买一张演唱会门票'}
         </p>
+        
+        {/* 🆕 实时显示识别结果 */}
+        {interimText && (
+          <div className="mt-6 p-4 bg-white rounded-2xl shadow-lg max-w-md mx-auto">
+            <p className="text-sm text-gray-500 mb-2">正在识别...</p>
+            <p className="text-lg text-gray-800 italic">
+              "{interimText}"
+            </p>
+            <p className="text-xs text-purple-600 mt-2">
+              🔴 继续说话，或等待 2 秒自动结束
+            </p>
+          </div>
+        )}
       </div>
 
       {/* 音频波形指示器 */}

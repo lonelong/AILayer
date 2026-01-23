@@ -2,6 +2,7 @@ import type { ParsedIntent } from '@/types/intent';
 import { deepseekService } from './deepseekService';
 import { claudeService } from './claudeService';
 import { openaiService } from './openaiService';
+import { budgetParserService } from './budgetParserService';
 import { API_CONFIG } from '@/utils/constants';
 
 /**
@@ -14,24 +15,39 @@ class AIService {
   async parseIntent(userInput: string): Promise<ParsedIntent> {
     // 优先级：DeepSeek > OpenAI > Claude > 规则解析
     
+    let intent: ParsedIntent;
+    
     if (API_CONFIG.deepseek.apiKey) {
       console.log('🤖 使用 DeepSeek 解析意图');
-      return deepseekService.parseIntent(userInput);
-    }
-    
-    if (API_CONFIG.openai.apiKey) {
+      intent = await deepseekService.parseIntent(userInput);
+    } else if (API_CONFIG.openai.apiKey) {
       console.log('🤖 使用 OpenAI 解析意图');
-      return openaiService.parseIntent(userInput);
-    }
-    
-    if (API_CONFIG.anthropic.apiKey) {
+      intent = await openaiService.parseIntent(userInput);
+    } else if (API_CONFIG.anthropic.apiKey) {
       console.log('🤖 使用 Claude 解析意图');
-      return claudeService.parseIntent(userInput);
+      intent = await claudeService.parseIntent(userInput);
+    } else {
+      console.log('📋 使用规则解析意图（未配置 AI API）');
+      intent = await deepseekService.parseIntent(userInput);
     }
 
-    console.log('📋 使用规则解析意图（未配置 AI API）');
-    // 使用 DeepSeek 的降级方案（规则解析逻辑）
-    return deepseekService.parseIntent(userInput);
+    // 增强预算解析
+    if (!intent.budget) {
+      console.log('💰 尝试增强预算解析...');
+      const parsedBudget = budgetParserService.parse(userInput);
+      if (parsedBudget && parsedBudget.confidence >= 0.5) {
+        intent.budget = {
+          amount: parsedBudget.amount,
+          currency: parsedBudget.currency,
+          operator: parsedBudget.operator,
+        };
+        console.log('✅ 增强预算解析成功:', intent.budget);
+      } else {
+        console.log('   - 未找到明确预算');
+      }
+    }
+
+    return intent;
   }
 
   // 获取当前使用的 AI 服务

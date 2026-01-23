@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react'; 
 import { useAppStore } from './store/useAppStore';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { VoiceInput } from './components/VoiceInput';
@@ -9,6 +9,7 @@ import { PaymentExecuting } from './components/PaymentExecuting';
 import { PaymentSuccess } from './components/PaymentSuccess';
 import { PaymentFailed } from './components/PaymentFailed';
 import { TransactionHistory } from './components/TransactionHistory';
+import { AssetUsage } from './components/AssetUsage';
 import { speechService } from './services/speechService';
 import { aiService } from './services/aiService';
 import { catalogService } from './services/catalogService';
@@ -17,8 +18,15 @@ import { walletService } from './services/walletService';
 import { executorService } from './services/executorService';
 import { voiceCommandService } from './services/voiceCommandService';
 import { transactionService } from './services/transactionService';
+import { chainSelectorService } from './services/chainSelectorService';
+import { recoveryService } from './services/recoveryService';
 import type { NFT } from './types/nft';
+import type { ChainRecommendation } from './services/chainSelectorService';
+import type { RecoverySuggestion, RecoveryAction } from './services/recoveryService';
+import { RecoverySuggestionPanel } from './components/RecoverySuggestion';
 import { History } from 'lucide-react';
+import { WakeWordIndicator } from './components/WakeWordIndicator';  // 新增
+import { wakeWordService } from './services/wakeWordService';  // 新增
 
 function App() {
   const {
@@ -45,10 +53,129 @@ function App() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [isListeningForCommand, setIsListeningForCommand] = useState(false);
+  const [chainRecommendation, setChainRecommendation] = useState<ChainRecommendation | null>(null);
+  const [recoverySuggestion, setRecoverySuggestion] = useState<RecoverySuggestion | null>(null);
+  const [interimVoiceText, setInterimVoiceText] = useState('');  // 🆕 新增：实时语音文本
+  const [wakeWordMode, setWakeWordMode] = useState(false);
+  const [wakeWordState, setWakeWordState] = useState<'idle' | 'listening' | 'awake' | 'processing'>('idle');
 
+  // 🆕 组件挂载时设置唤醒词状态回调
+  useEffect(() => {
+    wakeWordService.setOnStateChange(setWakeWordState);
+    
+    return () => {
+      if (wakeWordMode) {
+        wakeWordService.stopWakeWordListening();
+      }
+    };
+  }, [wakeWordMode]);
+
+  // 🆕 启动唤醒词模式
+  const handleStartWakeWord = async () => {
+    try {
+      if (!wakeWordService.isSupported()) {
+        setError('您的浏览器不支持语音识别，请使用 Chrome 浏览器');
+        return;
+      }
+
+      console.log('🎯 启动唤醒词模式');
+      setWakeWordMode(true);
+
+      await wakeWordService.startWakeWordListening(async (command) => {
+        console.log('🎤 收到唤醒词命令:', command);
+        await handleWakeWordCommand(command);
+      });
+
+      console.log('✅ 唤醒词监听已启动');
+    } catch (error: any) {
+      console.error('❌ 启动唤醒词模式失败:', error);
+      setError(error.message || '唤醒词模式启动失败');
+      setWakeWordMode(false);
+    }
+  };
+  // 🆕 处理唤醒词命令
+const handleWakeWordCommand = async (command: string) => {
+  console.log('🎯 处理唤醒词命令:', command);
+
+  switch (currentState) {
+    case 'welcome':
+      await processShoppingIntent(command);
+      break;
+
+    case 'showing_products':
+    case 'payment_planning':
+      await processProductSelection(command);
+      break;
+
+    default:
+      console.log('当前状态不支持唤醒词命令:', currentState);
+  }
+};
+// 🆕 处理购物意图
+const processShoppingIntent = async (text: string) => {
+  try {
+    console.log('🛍️ 处理购物意图:', text);
+    setVoiceInput(text);
+    setInterimVoiceText('');
+
+    setState('parsing');
+    console.log('🤖 [2/3] 开始解析意图...');
+    const intent = await aiService.parseIntent(text);
+    console.log('✅ [2/3] 意图解析完成:', intent);
+    setParsedIntent(intent);
+
+    console.log('🔍 [3/3] 开始匹配商品...');
+    const products = await catalogService.matchProducts(intent);
+    console.log('✅ [3/3] 商品匹配完成');
+    setMatchedProducts(products);
+
+    if (products.length === 0) {
+      console.warn('⚠️ 未匹配到任何商品');
+      setError('未找到匹配的商品，请重新描述您的需求');
+      setState('error');
+    } else {
+      setState('showing_products');
+    }
+  } catch (error: any) {
+    console.error('❌ 处理购物意图失败:', error);
+    setError(error.message || '处理失败，请重试');
+    setState('error');
+  }
+};
+// 🆕 处理商品选择
+const processProductSelection = async (command: string) => {
+  try {
+    console.log('📝 解析选择命令:', command);
+    const parsedCommand = voiceCommandService.parseCommand(command);
+    
+    if (parsedCommand.type === 'select' && parsedCommand.index) {
+      if (parsedCommand.index > 0 && parsedCommand.index <= matchedProducts.length) {
+        const selectedProduct = matchedProducts[parsedCommand.index - 1];
+        console.log('✅ 选择商品:', selectedProduct.name);
+        await handleSelectProduct(selectedProduct);
+      } else {
+        setError(`没有第 ${parsedCommand.index} 个商品，当前共有 ${matchedProducts.length} 个商品`);
+      }
+    } else if (parsedCommand.type === 'cancel' || parsedCommand.type === 'back') {
+      reset();
+    } else {
+      // 如果不是选择命令，可能是新的购物需求
+      await processShoppingIntent(command);
+    }
+  } catch (error: any) {
+    console.error('❌ 处理选择命令失败:', error);
+    setError(error.message || '命令识别失败');
+  }
+};
   // 开始语音购物
   const handleStart = async () => {
+     // 🆕 如果正在唤醒词模式，暂停它
+  if (wakeWordMode) {
+    wakeWordService.pause();
+  }
+
     setState('listening');
+    setInterimVoiceText('');  // 🆕 清空之前的文本
 
     try {
       // 检查语音识别支持
@@ -58,44 +185,28 @@ function App() {
         return;
       }
 
-      // 开始语音识别
-      const text = await speechService.startListening();
+      // 🆕 开始语音识别（传入实时回调）
+      const text = await speechService.startListening((interimText) => {
+        console.log('📢 实时识别:', interimText);
+        setInterimVoiceText(interimText);  // 🆕 更新实时文本
+      });
+      
       console.log('✅ [1/3] 语音识别成功:', text);
-      setVoiceInput(text);
+       // 🆕 恢复唤醒词监听
+  if (wakeWordMode) {
+    wakeWordService.resume();
+  }
 
-      // 解析意图
-      setState('parsing');
-      console.log('🤖 [2/3] 开始解析意图...');
-      const intent = await aiService.parseIntent(text);
-      console.log('✅ [2/3] 意图解析完成:', intent);
-      console.log('   - 类型:', intent.type);
-      console.log('   - 分类:', intent.category);
-      console.log('   - 关键词:', intent.keywords);
-      console.log('   - 预算:', intent.budget);
-      console.log('   - 链:', intent.chain);
-      console.log('   - 置信度:', intent.confidence);
-      setParsedIntent(intent);
-
-      // 匹配商品
-      console.log('🔍 [3/3] 开始匹配商品...');
-      const products = await catalogService.matchProducts(intent);
-      console.log('✅ [3/3] 商品匹配完成');
-      console.log('   - 匹配数量:', products.length);
-      console.log('   - 商品列表:', products.map(p => p.name));
-      setMatchedProducts(products);
-
-      if (products.length === 0) {
-        console.warn('⚠️ 未匹配到任何商品!');
-        console.warn('   - 输入文本:', text);
-        console.warn('   - 关键词:', intent.keywords);
-        console.warn('   - 建议: 尝试更具体的描述或添加预算');
-      }
-
-      setState('showing_products');
+  await processShoppingIntent(text);  // 🆕 使用新函数
     } catch (error: any) {
-      console.error('语音识别错误:', error);
-      setError(error.message || '语音识别失败，请重试');
-      setState('error');
+       console.error('语音识别错误:', error);
+  setError(error.message || '语音识别失败，请重试');
+  setState('error');
+  
+  // 🆕 恢复唤醒词监听
+  if (wakeWordMode) {
+    wakeWordService.resume();
+  }
     }
   };
 
@@ -122,15 +233,13 @@ function App() {
         } catch (error: any) {
           console.error('❌ 钱包连接失败:', error);
           
-          // 如果是用户拒绝连接
-          if (error.code === 4001 || error.message.includes('User rejected')) {
-            setError('您拒绝了钱包连接请求，请重新尝试');
-          } else if (error.message.includes('安装 MetaMask')) {
-            setError('请先安装 MetaMask 钱包插件');
-          } else {
-            setError(error.message || '连接钱包失败，请重试');
-          }
+          // 🆕 使用恢复服务生成建议
+          const suggestion = recoveryService.analyzeError(error, {
+            chain: nft.chain,
+          });
           
+          setRecoverySuggestion(suggestion);
+          setError(suggestion.message);
           setState('showing_products');
           return; // 中止流程
         }
@@ -138,9 +247,19 @@ function App() {
         console.log('✅ 钱包已连接:', currentWallet.address);
       }
       
-      // 步骤 2: 生成智能支付计划（带钱包信息）
+      // 步骤 1.5: 智能链选择（新增）
+      console.log('🤖 开始智能链选择...');
+      const recommendation = await chainSelectorService.selectBestChain(nft, currentWallet);
+      setChainRecommendation(recommendation);
+      console.log('✅ 链选择完成');
+      console.log('   - 推荐链:', recommendation.recommended.chainName);
+      console.log('   - 理由:', recommendation.reason);
+      console.log('   - 总分:', recommendation.recommended.totalScore);
+      
+      // 步骤 2: 生成智能支付计划（使用推荐的链）
       console.log('📋 生成智能支付计划...');
       console.log('   - 当前链 ID:', currentWallet.chainId);
+      console.log('   - 推荐链 ID:', recommendation.recommended.chainId);
       
       const plan = await smartPlannerService.generatePlan(nft, currentWallet.chainId);
       console.log('✅ 智能支付计划生成完成:', plan);
@@ -163,42 +282,34 @@ function App() {
   // 语音命令选择商品
   const handleVoiceCommand = async () => {
     if (!speechService.isSupported()) {
-      setError('您的浏览器不支持语音识别');
-      return;
+    setError('您的浏览器不支持语音识别');
+    return;
+  }
+
+  // 🆕 如果正在唤醒词模式，暂停它
+  if (wakeWordMode) {
+    wakeWordService.pause();
+  }
+
+  setIsListeningForCommand(true);
+
+  try {
+    console.log('🎤 开始监听语音命令...');
+    const text = await speechService.startListening();
+    console.log('✅ 语音命令识别成功:', text);
+
+    await processProductSelection(text);  // 🆕 使用新函数
+  } catch (error: any) {
+    console.error('语音命令错误:', error);
+    setError(error.message || '语音识别失败');
+  } finally {
+    setIsListeningForCommand(false);
+    
+    // 🆕 恢复唤醒词监听
+    if (wakeWordMode) {
+      wakeWordService.resume();
     }
-
-    setIsListeningForCommand(true);
-
-    try {
-      console.log('🎤 开始监听语音命令...');
-      const text = await speechService.startListening();
-      console.log('✅ 语音命令识别成功:', text);
-
-      // 解析命令
-      const command = voiceCommandService.parseCommand(text);
-      console.log('📝 解析结果:', command);
-
-      if (command.type === 'select' && command.index) {
-        // 检查索引是否有效
-        if (command.index > 0 && command.index <= matchedProducts.length) {
-          const selectedProduct = matchedProducts[command.index - 1];
-          console.log('✅ 选择商品:', selectedProduct.name);
-          await handleSelectProduct(selectedProduct);
-        } else {
-          setError(`没有第 ${command.index} 个商品，当前共有 ${matchedProducts.length} 个商品`);
-        }
-      } else if (command.type === 'cancel' || command.type === 'back') {
-        // 返回首页或上一步
-        reset();
-      } else {
-        setError('未识别的命令，请说"选择第一个"或"购买第二个"等');
-      }
-    } catch (error: any) {
-      console.error('语音命令错误:', error);
-      setError(error.message || '语音识别失败');
-    } finally {
-      setIsListeningForCommand(false);
-    }
+  }
   };
 
   // 确认支付
@@ -232,10 +343,31 @@ function App() {
           // 根据步骤类型执行不同操作
           switch (step.id) {
             case 'switch-network':
+              console.log('🔄 切换网络到:', paymentPlan.nft.chain);
               await walletService.switchNetwork(paymentPlan.nft.chain);
-              // 重新获取钱包信息（链已更改）
+              
+              // ✅ 关键修复：切换网络后必须刷新钱包信息并验证
+              console.log('🔄 刷新钱包信息...');
               const updatedWallet = await walletService.getWalletInfo();
-              if (updatedWallet) setWallet(updatedWallet);
+              
+              if (!updatedWallet) {
+                throw new Error('切换网络后无法获取钱包信息，请重试');
+              }
+              
+              setWallet(updatedWallet);
+              console.log('✅ 钱包信息已更新');
+              console.log('   - 新链 ID:', updatedWallet.chainId);
+              console.log('   - 新链名称:', paymentPlan.targetChainName);
+              console.log('   - 新余额:', updatedWallet.balance, 'ETH');
+              
+              // ✅ 关键验证：确认切换到了正确的链
+              if (updatedWallet.chainId !== paymentPlan.targetChainId) {
+                throw new Error(
+                  `网络切换失败：期望链 ID ${paymentPlan.targetChainId}，实际链 ID ${updatedWallet.chainId}`
+                );
+              }
+              
+              console.log('✅ 网络切换验证通过');
               break;
 
             case 'check-balance':
@@ -278,12 +410,21 @@ function App() {
         } catch (stepError: any) {
           console.error(`❌ 步骤失败: ${step.name}`, stepError);
           
+          // 🆕 分析步骤失败原因
+          const suggestion = recoveryService.analyzeError(stepError, {
+            chain: paymentPlan.nft.chain,
+            balance: wallet?.balance,
+            required: paymentPlan.nft.price.amount,
+          });
+          
+          setRecoverySuggestion(suggestion);
+          
           // 更新步骤状态为失败
           updatedPlan = smartPlannerService.updateStepStatus(
             updatedPlan,
             step.id,
             'failed',
-            stepError.message
+            suggestion.message
           );
           setPaymentPlan(updatedPlan);
           
@@ -304,10 +445,20 @@ function App() {
     } catch (error: any) {
       console.error('支付执行错误:', error);
 
-      setError(error.message || '支付失败');
+      // 🆕 使用恢复服务分析错误
+      const suggestion = recoveryService.analyzeError(error, {
+        chain: paymentPlan?.nft.chain,
+        nft: paymentPlan?.nft,
+        balance: wallet?.balance,
+        required: paymentPlan?.nft.price.amount,
+      });
+      
+      setRecoverySuggestion(suggestion);
+      setError(suggestion.message);
+      
       const failedResult = {
         success: false,
-        error: error.message || '支付失败',
+        error: suggestion.message,
         timestamp: Date.now(),
       };
       setPaymentResult(failedResult);
@@ -332,6 +483,10 @@ function App() {
     reset();
     setCurrentStepId(null);
     setShowConfirm(false);
+     // 🆕 如果是唤醒词模式，重新启动
+  if (wakeWordMode) {
+    handleStartWakeWord();
+  }
   };
 
   // 重试支付
@@ -341,6 +496,77 @@ function App() {
       setState('payment_planning');
     } else {
       setState('showing_products');
+    }
+  };
+
+  // 处理恢复操作
+  const handleRecoveryAction = async (action: RecoveryAction) => {
+    console.log('🔧 执行恢复操作:', action.type, action.label);
+    
+    switch (action.type) {
+      case 'retry':
+        // 重试当前操作
+        setRecoverySuggestion(null);
+        
+        if (currentState === 'showing_products' && matchedProducts.length > 0) {
+          // 如果在商品列表页面，让用户重新选择
+          setState('showing_products');
+        } else if (paymentPlan) {
+          // 如果在支付流程中，重试支付
+          await handleConfirmPayment();
+        }
+        break;
+        
+      case 'manual':
+        // 打开外部链接（新标签页）
+        if (action.url) {
+          window.open(action.url, '_blank', 'noopener,noreferrer');
+        }
+        break;
+        
+      case 'faucet':
+        // 打开水龙头链接
+        if (action.url) {
+          window.open(action.url, '_blank', 'noopener,noreferrer');
+          // 提示用户完成后可以重试
+          setTimeout(() => {
+            alert('领取测试币后，请点击"重试"继续支付');
+          }, 500);
+        }
+        break;
+        
+      case 'switch':
+        // 切换到其他链（返回商品列表）
+        setRecoverySuggestion(null);
+        setState('showing_products');
+        break;
+        
+      case 'cancel':
+        // 取消/返回首页
+        setRecoverySuggestion(null);
+        handleBackHome();
+        break;
+        
+      default:
+        console.warn('未知的恢复操作类型:', action.type);
+    }
+  };
+
+  // 🆕 处理链切换成功后的回调
+  const handleChainSwitched = async () => {
+    console.log('✅ 链切换成功，刷新钱包信息...');
+    try {
+      // 重新获取钱包信息
+      const updatedWallet = await walletService.getWalletInfo();
+      if (updatedWallet) {
+        setWallet(updatedWallet);
+        console.log('✅ 钱包信息已更新');
+        console.log('   - 地址:', updatedWallet.address);
+        console.log('   - 链 ID:', updatedWallet.chainId);
+        console.log('   - 余额:', updatedWallet.balance, 'ETH');
+      }
+    } catch (error) {
+      console.error('刷新钱包信息失败:', error);
     }
   };
 
@@ -360,7 +586,10 @@ function App() {
   const renderContent = () => {
     switch (currentState) {
       case 'welcome':
-        return <WelcomeScreen onStart={handleStart} />;
+        return <WelcomeScreen 
+    onStart={handleStart} 
+    onStartWakeWord={handleStartWakeWord}  // 🆕 添加这个
+  />;
 
       case 'listening':
         return (
@@ -368,6 +597,7 @@ function App() {
             <VoiceInput
               onResult={setVoiceInput}
               isListening={speechService.getIsListening()}
+              interimText={interimVoiceText}  // 🆕 传入实时文本
             />
           </div>
         );
@@ -412,6 +642,16 @@ function App() {
                 </div>
               </div>
 
+              {/* 🆕 恢复建议（如果有错误） */}
+              {recoverySuggestion && (
+                <div className="px-8 pb-4">
+                  <RecoverySuggestionPanel
+                    suggestion={recoverySuggestion}
+                    onAction={handleRecoveryAction}
+                  />
+                </div>
+              )}
+
               <ProductList
                 products={matchedProducts}
                 onSelect={handleSelectProduct}
@@ -425,8 +665,11 @@ function App() {
                   nft={paymentPlan.nft}
                   plan={paymentPlan}
                   walletAddress={wallet?.address}
+                  currentChainId={wallet?.chainId}  // 🆕 新增
+                  chainRecommendation={chainRecommendation || undefined}
                   onConfirm={handleConfirmPayment}
                   onCancel={handleCancelPayment}
+                  onChainSwitched={handleChainSwitched}  // 🆕 新增
                 />
               )}
             </div>
@@ -443,22 +686,48 @@ function App() {
 
       case 'success':
         return paymentResult && paymentResult.success ? (
-          <PaymentSuccess result={paymentResult} onBackHome={handleBackHome} />
+          <AssetUsage result={paymentResult} onBackHome={handleBackHome} />
         ) : null;
 
       case 'error':
-        // 如果是支付错误，显示专门的支付失败页面
-        if (paymentResult && !paymentResult.success) {
+        // 如果是支付错误且有恢复建议
+        if (paymentResult && !paymentResult.success && recoverySuggestion) {
           return (
-            <PaymentFailed
-              error={paymentResult.error || '支付失败'}
-              onRetry={handleRetry}
-              onBackHome={handleBackHome}
-            />
+            <div className="min-h-screen bg-gradient-to-br from-red-50 to-pink-50 flex items-center justify-center p-8">
+              <div className="max-w-2xl w-full">
+                {/* 错误标题 */}
+                <div className="text-center mb-8">
+                  <div className="text-6xl mb-4">😢</div>
+                  <h2 className="text-3xl font-bold text-gray-800 mb-2">
+                    支付失败
+                  </h2>
+                </div>
+
+                {/* 🆕 恢复建议 */}
+                <RecoverySuggestionPanel
+                  suggestion={recoverySuggestion}
+                  onAction={handleRecoveryAction}
+                />
+              </div>
+            </div>
           );
         }
 
-        // 其他错误显示通用错误页面
+        // 其他错误（有恢复建议）
+        if (recoverySuggestion) {
+          return (
+            <div className="min-h-screen bg-gradient-to-br from-red-50 to-pink-50 flex items-center justify-center p-8">
+              <div className="max-w-2xl w-full">
+                <RecoverySuggestionPanel
+                  suggestion={recoverySuggestion}
+                  onAction={handleRecoveryAction}
+                />
+              </div>
+            </div>
+          );
+        }
+
+        // 原有的通用错误显示（无恢复建议）
         return (
           <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-red-50 to-pink-50">
             <div className="text-center p-8 max-w-md">
@@ -478,31 +747,42 @@ function App() {
         );
 
       default:
-        return <WelcomeScreen onStart={handleStart} />;
+         return <WelcomeScreen 
+    onStart={handleStart} 
+    onStartWakeWord={handleStartWakeWord}  // 🆕 添加这个
+  />;
     }
   };
 
   return (
-    <div className="App">
-      {renderContent()}
-      
-      {/* 历史记录按钮（除了欢迎页面都显示） */}
-      {currentState !== 'welcome' && currentState !== 'listening' && (
-        <button
-          onClick={() => setShowHistory(true)}
-          className="fixed bottom-8 right-8 p-4 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-110 z-40"
-          title="查看交易历史"
-        >
-          <History className="w-6 h-6" />
-        </button>
-      )}
-      
-      {/* 交易历史弹窗 */}
-      {showHistory && (
-        <TransactionHistory onClose={() => setShowHistory(false)} />
-      )}
-    </div>
-  );
+  <div className="App">
+    {/* 🆕 唤醒词状态指示器 */}
+    {wakeWordMode && (
+      <WakeWordIndicator
+        state={wakeWordState}
+        wakeWords={['小智', '语音助手']}
+      />
+    )}
+
+    {renderContent()}
+    
+    {/* 历史记录按钮（除了欢迎页面都显示） */}
+    {currentState !== 'listening' && (
+      <button
+        onClick={() => setShowHistory(true)}
+        className="fixed bottom-8 right-8 p-4 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-110 z-40"
+        title="查看交易历史"
+      >
+        <History className="w-6 h-6" />
+      </button>
+    )}
+    
+    {/* 交易历史弹窗 */}
+    {showHistory && (
+      <TransactionHistory onClose={() => setShowHistory(false)} />
+    )}
+  </div>
+);
 }
 
 export default App;

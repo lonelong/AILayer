@@ -21,7 +21,11 @@ export const chainConfigs: Record<string, ChainConfig> = {
       symbol: 'SepoliaETH',
       decimals: 18,
     },
-    rpcUrls: ['https://eth-sepolia.g.alchemy.com/v2/demo'],
+    rpcUrls: [
+      'https://rpc.ankr.com/eth_sepolia',  // 🆕 Ankr 公共节点（最稳定）
+      'https://ethereum-sepolia.blockpi.network/v1/rpc/public',
+      'https://rpc2.sepolia.org',
+    ],
     blockExplorerUrls: ['https://sepolia.etherscan.io'],
   },
   polygon: {
@@ -45,6 +49,30 @@ export const chainConfigs: Record<string, ChainConfig> = {
     },
     rpcUrls: ['https://mainnet.base.org'],
     blockExplorerUrls: ['https://basescan.org'],
+  },
+  // 🆕 HashKey Chain Testnet
+  'hashkey-testnet': {
+    chainId: 177,
+    chainName: 'HashKey Chain Testnet',
+    nativeCurrency: {
+      name: 'HashKey Token',
+      symbol: 'HSK',
+      decimals: 18,
+    },
+    rpcUrls: ['https://hashkeychain-testnet.alt.technology'],
+    blockExplorerUrls: ['https://hashkeychain-testnet-explorer.alt.technology'],
+  },
+  // 🆕 HashKey Chain Mainnet  
+  'hashkey': {
+    chainId: 77,
+    chainName: 'HashKey Chain',
+    nativeCurrency: {
+      name: 'HashKey Token',
+      symbol: 'HSK',
+      decimals: 18,
+    },
+    rpcUrls: ['https://rpc.hashkeychain.io'],
+    blockExplorerUrls: ['https://explorer.hashkeychain.io'],
   },
 };
 
